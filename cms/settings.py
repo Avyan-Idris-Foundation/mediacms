@@ -3,6 +3,9 @@ import os
 from celery.schedules import crontab
 from django.utils.translation import gettext_lazy as _
 
+# Import S3 storage configuration
+from .s3_storage import use_s3_storage, get_storage_backend
+
 DEBUG = False
 
 # PORTAL NAME, this is the portal title and
@@ -173,11 +176,35 @@ SECRET_KEY = "2dii4cog7k=5n37$fz)8dst)kg(s3&10)^qa*gv(kk+nv-z&cu"
 
 TEMP_DIRECTORY = "/tmp"  # Don't use a temp directory inside BASE_DIR!!!
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-STATIC_URL = "/static/"  # where js/css files are stored on the filesystem
-MEDIA_URL = "/media/"  # URL where static files are served from the server
-STATIC_ROOT = BASE_DIR + "/static/"
-# where uploaded + encoded media are stored
-MEDIA_ROOT = BASE_DIR + "/media_files/"
+
+# Configure storage backends based on environment
+if use_s3_storage():
+    # S3 Storage configuration
+    AWS_ACCESS_KEY_ID = os.environ.get('AWS_ACCESS_KEY_ID')
+    AWS_SECRET_ACCESS_KEY = os.environ.get('AWS_SECRET_ACCESS_KEY')
+    AWS_STORAGE_BUCKET_NAME = os.environ.get('AWS_STORAGE_BUCKET_NAME')
+    AWS_S3_REGION_NAME = os.environ.get('AWS_S3_REGION_NAME', 'us-east-1')
+    AWS_S3_CUSTOM_DOMAIN = os.environ.get('AWS_S3_CUSTOM_DOMAIN')
+    AWS_S3_OBJECT_PARAMETERS = {
+        'CacheControl': 'max-age=86400',
+    }
+    AWS_DEFAULT_ACL = 'public-read'
+    AWS_QUERYSTRING_AUTH = False
+    
+    # S3 URLs
+    STATIC_URL = f'https://{AWS_S3_CUSTOM_DOMAIN or AWS_STORAGE_BUCKET_NAME}.s3.{AWS_S3_REGION_NAME}.amazonaws.com/static/'
+    MEDIA_URL = f'https://{AWS_S3_CUSTOM_DOMAIN or AWS_STORAGE_BUCKET_NAME}.s3.{AWS_S3_REGION_NAME}.amazonaws.com/media/'
+    
+    # Storage backends
+    DEFAULT_FILE_STORAGE = 'cms.s3_storage.MediaS3Storage'
+    STATICFILES_STORAGE = 'cms.s3_storage.StaticS3Storage'
+else:
+    # Local storage configuration
+    STATIC_URL = "/static/"  # where js/css files are stored on the filesystem
+    MEDIA_URL = "/media/"  # URL where static files are served from the server
+    STATIC_ROOT = BASE_DIR + "/static/"
+    # where uploaded + encoded media are stored
+    MEDIA_ROOT = BASE_DIR + "/media_files/"
 
 # these used to be os.path.join(MEDIA_ROOT, "folder/") but update to
 # Django 3.1.9 requires not absolute paths to be utilized...
@@ -234,7 +261,10 @@ CHUNKS_DIR = "chunks/"
 UPLOAD_MAX_FILES_NUMBER = 100
 CONCURRENT_UPLOADS = True
 CHUNKS_DONE_PARAM_NAME = "done"
-FILE_STORAGE = "django.core.files.storage.DefaultStorage"
+if use_s3_storage():
+    FILE_STORAGE = "cms.s3_storage.MediaS3Storage"
+else:
+    FILE_STORAGE = "django.core.files.storage.DefaultStorage"
 
 X_FRAME_OPTIONS = "ALLOWALL"
 EMAIL_BACKEND = "djcelery_email.backends.CeleryEmailBackend"
